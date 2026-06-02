@@ -1,0 +1,18 @@
+// manifest.json
+{
+    "manifest_version": 3,
+    "name": "Auto Fill BHXH",
+    "version": "1.0",
+    "description": "Automatically fills and submits BHXH card information from query parameters.",
+    "permissions": ["activeTab", "scripting"],
+    "host_permissions": [
+        "https://ssm.vnpost.vn/qldv/tra-cuu/tra-cuu-thong-tin-the*"
+    ],
+    "content_scripts": [
+        {
+            "matches": ["https://ssm.vnpost.vn/qldv/tra-cuu/tra-cuu-thong-tin-the*"],
+            "js": ["content.js"],
+            "run_at": "document_idle"
+        }
+    ]
+}
