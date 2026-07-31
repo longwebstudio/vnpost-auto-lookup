@@ -1,7 +1,7 @@
 // manifest.json
 {
     "manifest_version": 3,
-    "name": "Auto Fill BHXH",
+    "name": "Tự động tra cứu BHYT với SSM",
     "version": "1.0",
     "description": "Automatically fills and submits BHXH card information from query parameters.",
     "permissions": ["activeTab", "scripting"],

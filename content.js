@@ -1,188 +1,196 @@
-// File: content.js (Phiên bản chờ 1 giây cố định sau khi nhấn nút)
-
 (function() {
     'use strict';
 
-    // =========================================================================
-    // PHẦN 1: LOGIC LẤY VÀ GỬI DỮ LIỆU (Giữ nguyên)
-    // =========================================================================
+    // --- CONFIGURATION ---
+    const GRAPHQL_API_URL = 'https://hotham.vn/wordpress/rYkOy1HCCRD0JZZcrshVYaUR39QfcG15QWUC437BMM5Pk3gNLu';
+    const SEARCH_RESULTS_TIMEOUT_MS = 15000;
+    const FORM_LOAD_TIMEOUT_MS = 10000;
 
-    const LARAVEL_API_URL = '';
-    const API_KEY = '';
+    const API_FIELD_MAP = {
+        'maSoBHXH': 'maSoBhxh',
+        'hoTen': 'hoVaTen',
+        'ngaySinhDt': 'ngaySinh',
+        'soTheBhyt': 'maSoThe',
+        'ngay5NamDt': 'thoiDiem5Nam',
+        'coSoKCB': 'coSoKCB',
+        'tenDvi': 'tenDonVi',
+        'trangThaiThe': 'trangThaiThe'
+    };
 
-    /**
-     * Hàm lấy toàn bộ dữ liệu từ form trên trang VNPost.
-     * @returns {object|null} Một đối tượng chứa dữ liệu hoặc null nếu thất bại.
-     */
-    function getAllVnpostData() {
+
+    async function sendDataToApi(payload, retriesLeft = 3) {
+        console.log('VNPost Auto-Lookup: Sending final payload to API:', payload);
+        const mutation = `
+            mutation SyncCustomer($input: SyncCustomerInput!) {
+                syncCustomer(input: $input) { message status }
+            }
+        `;
         try {
-            console.log('Bắt đầu lấy dữ liệu từ form...');
-            const data = {};
-            const inputs = document.querySelectorAll('div.form input[name]');
-
-            inputs.forEach(input => {
-                data[input.name] = input.value.trim();
+            const response = await fetch(GRAPHQL_API_URL, {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json', 
+                    'Accept': 'application/json', 
+                    "lws-hotham-secret-token" : "f4e18c5d6c2645e5981a837904c7b8d3" 
+                },
+                body: JSON.stringify({ query: mutation, variables: { input: payload } })
             });
 
-            // Xử lý trường hợp đặc biệt: Giới tính (lấy text thay vì số)
-            const gioiTinhInput = document.querySelector('input[name="gioiTinh"]');
-            if (gioiTinhInput) {
-                const visibleInput = gioiTinhInput.closest('.dx-field-item-content').querySelector('input.dx-texteditor-input');
-                if (visibleInput) {
-                    data['gioiTinhHienThi'] = visibleInput.value.trim();
-                }
-            }
-
-            // Xử lý trường hợp đặc biệt: Hạn thẻ (có 2 ô ngày)
-            const hanTheLabel = Array.from(document.querySelectorAll('span.dx-field-item-label-text')).find(el => el.innerText.trim() === 'Hạn thẻ');
-            if (hanTheLabel) {
-                const container = hanTheLabel.closest('.dx-field-item');
-                const dateInputs = container.querySelectorAll('dx-date-box input[type="hidden"]');
-                if (dateInputs.length >= 2) {
-                    data['hanThe'] = {
-                        tuNgay: dateInputs[0].value,
-                        denNgay: dateInputs[1].value
-                    };
-                }
-            }
-
-            // Đổi tên các key cho dễ hiểu hơn, ví dụ: tenTinhKCB
-            data['tenTinhKCB'] = data['tenTinhKCB'] || null;
-            data['coSoKCB'] = data['coSoKCB'] || null;
+            const result = await response.json();
             
-            console.log('Lấy dữ liệu thành công:', data);
-            return data;
+            if (result.errors || !response.ok) {
+                throw new Error(result.errors ? result.errors.map(e => e.message).join('\n') : `HTTP Error: ${response.status}`);
+            }
+
+            // SỬA TẠI ĐÂY: Trỏ đúng vào result.data.syncCustomer
+            const syncResult = result?.data?.syncCustomer;
+
+            if (syncResult && syncResult.status === 'success') {
+                alert(`✅ Data sent successfully!\n\nMessage: ${syncResult.message}`);
+                window.close();
+            } else {
+                throw new Error(syncResult ? syncResult.message : 'Unknown server error.');
+            }
         } catch (error) {
-            console.error('Lỗi khi lấy dữ liệu từ form:', error);
-            return null;
+            console.error('VNPost Auto-Lookup: API call failed:', error);
+            
+            if (retriesLeft > 0) {
+                console.log(`VNPost Auto-Lookup: Retrying... (${retriesLeft} attempts left)`);
+                // Chờ 1.5 giây trước khi thử lại
+                await new Promise(resolve => setTimeout(resolve, 1500));
+                return sendDataToApi(payload, retriesLeft - 1);
+            } else {
+                // Khi đã hết số lần thử lại mà vẫn lỗi
+                alert(`❌ Failed to send data after multiple attempts!\n\nDetails: ${error.message}`);
+                window.close();
+            }
         }
     }
 
-    async function sendDataToApi(scrapedData) {
-        console.log('VNPost Auto-Lookup: Đang chuẩn bị gửi dữ liệu đến server Hotham...');
-        try {
-            const response = await fetch(LARAVEL_API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': `Bearer ${API_KEY}` },
-                body: JSON.stringify({ data: scrapedData })
-            });
-            const result = await response.json();
-            if (!response.ok) {
-                throw new Error(`Server Hotham phản hồi lỗi ${response.status}: ${result.message || 'Lỗi không xác định'}`);
-            }
-            console.log('VNPost Auto-Lookup: Server Hotham phản hồi:', result);
-            alert(`✅ Gửi dữ liệu thành công!\n\nThông điệp: ${result.message}`);
+    function scrapeAndSendData() {
+        console.log('VNPost Auto-Lookup: Value detected. Scraping all data now...');
+        const payload = {};
 
-        } catch (error) {
-            console.error('VNPost Auto-Lookup: Lỗi khi gọi API Hotham:', error);
-            alert(`❌ Gửi dữ liệu thất bại!\n\nChi tiết: ${error.message}`);
+        for (const [formName, apiName] of Object.entries(API_FIELD_MAP)) {
+            const input = document.querySelector(`input[name="${formName}"]`);
+            payload[apiName] = input ? input.value.trim() : null;
         }
-        window.close();
+
+        const gioiTinhInput = document.querySelector('input[name="gioiTinh"]');
+        if (gioiTinhInput) {
+            const visibleInput = gioiTinhInput.closest('.dx-field-item-content')?.querySelector('input.dx-texteditor-input');
+            payload['gioiTinhHienThi'] = visibleInput ? visibleInput.value.trim() : null;
+        }
+
+        const hanTheLabel = Array.from(document.querySelectorAll('span.dx-field-item-label-text')).find(el => el.innerText.trim() === 'Hạn thẻ');
+        if (hanTheLabel) {
+            const container = hanTheLabel.closest('.dx-field-item');
+            const dateInputs = container?.querySelectorAll('dx-date-box input[type="hidden"]');
+            if (dateInputs && dateInputs.length >= 2) {
+                payload['hanTheTuNgay'] = dateInputs[0].value;
+                payload['hanTheDenNgay'] = dateInputs[1].value;
+            }
+        }
+
+        if (!payload.maSoBhxh) {
+            alert('⚠️ VNPost Auto-Lookup: Scrape failed. Could not find Social Insurance Number in results.');
+            return;
+        }
+
+        sendDataToApi(payload);
+    }
+
+    function fillAndSubmitForm(params) {
+        const fillInput = (input, value) => {
+            if (input && value) {
+                input.value = value;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            }
+            return false;
+        };
+
+        fillInput(document.querySelector('input[name="maSoBHXH"]'), params.get('maSoBHXH'));
+        fillInput(document.querySelector('input[name="hoTen"]'), params.get('hoTen'));
+
+        const ngaySinhDt = params.get('ngaySinhDt');
+        if (ngaySinhDt) {
+            const ngaySinhLabel = Array.from(document.querySelectorAll('label .dx-field-item-label-text')).find(l => l.textContent.trim() === 'Ngày sinh');
+            const ngaySinhInput = ngaySinhLabel?.closest('.dx-field-item')?.querySelector('.dx-texteditor-input');
+            const formattedDate = ngaySinhDt.split('-').reverse().join('/');
+            if (fillInput(ngaySinhInput, formattedDate)) {
+                ngaySinhInput.blur();
+            }
+        }
+
+        console.log('VNPost Auto-Lookup: Filled form with lookup data.');
+
+        setTimeout(() => {
+            const searchButton = Array.from(document.querySelectorAll('dx-button')).find(btn => btn.textContent.trim() === 'Tra cứu' && btn.querySelector('i.dx-icon-search'));
+            if (searchButton) {
+                searchButton.click();
+                console.log("VNPost Auto-Lookup: Clicked 'Tra cứu' button. Waiting for result data to be populated...");
+                waitForValue(
+                    'input[name="soTheBhyt"]', 
+                    scrapeAndSendData, 
+                    SEARCH_RESULTS_TIMEOUT_MS
+                );
+            } else {
+                alert("⚠️ VNPost Auto-Lookup: Could not find the 'Tra cứu' button.");
+            }
+        }, 500);
     }
     
-    function scrapeAndSendData() {
-        const data = getAllVnpostData();
-        if (data && data.maSoBhxh) {
-            sendDataToApi(data);
-        } else {
-            alert('⚠️ VNPost Auto-Lookup: Không thể lấy dữ liệu từ form kết quả. Có thể do thời gian chờ 1 giây không đủ.');
-        }
+    /**
+     * Waits for an element to exist in the DOM.
+     */
+    function waitForElement(selector, callback, timeoutMs) {
+        const startTime = Date.now();
+        const interval = setInterval(() => {
+            const el = document.querySelector(selector);
+            if (el) {
+                clearInterval(interval);
+                callback();
+            } else if (Date.now() - startTime > timeoutMs) {
+                clearInterval(interval);
+                alert(`⚠️ VNPost Auto-Lookup: Timed out waiting for the lookup form to load.`);
+            }
+        }, 500);
     }
-
-    // =========================================================================
-    // PHẦN 2: LOGIC TỰ ĐỘNG HÓA TRANG (Đã cập nhật)
-    // =========================================================================
 
     /**
-     * Hàm chính để thực thi các hành động trên trang.
+     * Waits for an element to have a non-empty value.
      */
-    function runAutomation() {
-        const urlParams = new URLSearchParams(window.location.search);
-        const maSoBHXH = urlParams.get('maSoBHXH');
-        const hoTen = urlParams.get('hoTen');
-        const ngaySinhDt = urlParams.get('ngaySinhDt');
+    function waitForValue(selector, callback, timeoutMs) {
+        const startTime = Date.now();
+        const interval = setInterval(() => {
+            const el = document.querySelector(selector);
+            if (el && el.value) {
+                clearInterval(interval);
+                callback();
+            } else if (Date.now() - startTime > timeoutMs) {
+                clearInterval(interval);
+                alert(`⚠️ VNPost Auto-Lookup: Timed out waiting for search results to be populated.`);
+            }
+        }, 500);
+    }
 
-if (maSoBHXH || hoTen || ngaySinhDt) {
-        // Find the input fields
-        const maSoBHXHInput = document.querySelector('input[name="maSoBHXH"]');
-        const hoTenInput = document.querySelector('input[name="hoTen"]');
-         // FIX: Corrected selector for ngaySinhInput using class and label relationship
-            let ngaySinhInput = null;
-            const ngaySinhLabel = Array.from(document.querySelectorAll('label .dx-field-item-label-text')).find(
-                label => label.textContent.trim() === 'Ngày sinh'
+    /**
+     * Main entry point for the automation.
+     */
+    function run() {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('maSoBHXH') || params.has('hoTen')) {
+            console.log("VNPost Auto-Lookup: Detected target page. Waiting for form to load...");
+            waitForElement(
+                'input[name="maSoBHXH"]', 
+                () => fillAndSubmitForm(params), 
+                FORM_LOAD_TIMEOUT_MS
             );
-
-            if (ngaySinhLabel) {
-                // Navigate up to the dx-field-item and then down to the actual input
-                const fieldItem = ngaySinhLabel.closest('.dx-field-item');
-                if (fieldItem) {
-                    ngaySinhInput = fieldItem.querySelector('.dx-texteditor-input');
-                }
-            }
-        
-
-        if (maSoBHXH && maSoBHXHInput) {
-            maSoBHXHInput.value = maSoBHXH;
-            // Trigger input event to ensure frameworks like Angular detect the change
-            maSoBHXHInput.dispatchEvent(new Event('input', { bubbles: true }));
-            maSoBHXHInput.dispatchEvent(new Event('change', { bubbles: true })); // DevExtreme often needs this
         }
-        if (hoTen && hoTenInput) {
-            hoTenInput.value = hoTen;
-            hoTenInput.dispatchEvent(new Event('input', { bubbles: true }));
-            hoTenInput.dispatchEvent(new Event('change', { bubbles: true })); // DevExtreme often needs this
-        }
-        if (ngaySinhDt && ngaySinhInput) {
-                const formattedDate = ngaySinhDt.replaceAll('-','').replace(/(\d{4})(\d{2})(\d{2})/, '$3/$2/$1'); // YYYYMMDD to DD/MM/YYYY
-                console.log(`VNPost Auto-Lookup: Đang điền Ngày sinh: "${formattedDate}"`);
-                ngaySinhInput.value = formattedDate;
-                ngaySinhInput.dispatchEvent(new Event('input', { bubbles: true }));
-                ngaySinhInput.dispatchEvent(new Event('change', { bubbles: true })); // DevExtreme often needs this
-                ngaySinhInput.blur(); // Simulates losing focus
-            } else if (ngaySinhDt) {
-                 console.error("VNPost Auto-Lookup: Không tìm thấy ô nhập liệu 'Ngày sinh'.");
-            }
-
-        console.log(`VNPost Auto-Lookup: Đã điền Mã số BHXH: "${maSoBHXH}"`);
-// Chờ một chút để framework xử lý việc điền input
-        setTimeout(() => {
-            let searchButton = null;
-            document.querySelectorAll('dx-button').forEach(button => {
-                const buttonText = button.textContent.trim();
-                const hasSearchIcon = button.querySelector('i.dx-icon-search');
-                if (buttonText === 'Tra cứu' && hasSearchIcon) {
-                    searchButton = button;
-                }
-            });
-
-            if (searchButton && (maSoBHXH || hoTen || ngaySinhDt)) {
-                searchButton.click();
-                console.log("VNPost Auto-Lookup: Đã nhấn nút 'Tra cứu'.");
-
-                // <-- THAY ĐỔI CHÍNH Ở ĐÂY -->
-                // Thay vì dùng MutationObserver, chúng ta dùng một setTimeout cố định.
-                console.log("VNPost Auto-Lookup: Sẽ lưu kết quả sau 4 giây nữa...");
-                setTimeout(scrapeAndSendData, 4000); // Chờ 1 giây rồi lưu kết quả
-
-            } else {
-                console.error("VNPost Auto-Lookup: Không tìm thấy nút 'Tra cứu' sau khi điền form.");
-            }
-        }, 300);
-        
-    }
-    else   {
-        console.error("VNPost Auto-Lookup: Không tìm thấy ô nhập liệu 'Mã số BHXH' sau khi chờ.");
     }
 
-
-        
-    }
-
-    // --- LOGIC KHỞI ĐỘNG CHÍNH (Giữ nguyên) ---
-    const currentUrl = new URL(window.location.href);
-    if (currentUrl.pathname === '/qldv/tra-cuu/tra-cuu-thong-tin-the' && currentUrl.searchParams.has('maSoBHXH')) {
-        console.log("VNPost Auto-Lookup: Đã phát hiện trang đích. Sẽ bắt đầu tự động hóa sau 1 giây...");
-        setTimeout(runAutomation, 1000); // Chờ 1 giây rồi mới chạy automation
-    }
+    run();
 
 })();
